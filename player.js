@@ -124,7 +124,12 @@ if (!allowedExtensions.includes(ext) || !file.size) {
 }
    if(tracks.some(t=>t.sourceName===file.name && t.size===file.size && t.modified===file.lastModified)){duplicates++;continue;}
    const track={id:crypto.randomUUID(),title:file.name.replace(/\.[^.]+$/,''),artist:'Artiste inconnu',sourceName:file.name,size:file.size,modified:file.lastModified,ext,favorite:false};
-   try{const tags=await MusicMetadata.read(file); Object.assign(track,tags); track.importedAt=Date.now(); const types = {
+   try{const tags=await MusicMetadata.read(file); Object.assign(track,tags);
+   const knownArtists = tracks
+     .filter(t => t.artist && !/^(?:artiste inconnu|unknown artist|unknown)$/i.test(t.artist.trim()))
+     .flatMap(t => trackArtists(t).map(artist => artist.name));
+   Object.assign(track, MusicNames.infer(file.name, tags, knownArtists));
+   track.importedAt=Date.now(); const types = {
   mp3: 'audio/mpeg',
   mpeg: 'video/mpeg',
   mpg: 'video/mpeg',
@@ -171,7 +176,8 @@ async function setupOffline() {
   await navigator.serviceWorker.register('./sw.js');
   const registration=await navigator.serviceWorker.ready;
   const channel=new MessageChannel();
-  channel.port1.onmessage=event=>{if(event.data==='READY')$('offline').textContent="Prêt hors ligne · Loan's Music 0.4";};
+  channel.port1.onmessage=event=>{if(event.data==='READY')$('offline').textContent="Prêt hors ligne · Loan's Music 7.4";};
   registration.active.postMessage('CHECK_READY',[channel.port2]);
  }catch{$('offline').textContent='Mode hors ligne non prêt. Rouvre la page avec Internet.';}
 }
+

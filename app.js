@@ -1,4 +1,37 @@
 'use strict';
+// Photos des profils vérifiés ; fichiers locaux disponibles hors ligne.
+const artistPhotos = {
+  "aurora": "artists/aurora.jpg",
+  "barth": "artists/barth.jpg",
+  "billieeilish": "artists/billieeilish.jpg",
+  "booba": "artists/booba.jpg",
+  "brulux": "artists/brulux.jpg",
+  "cherrypie": "artists/cherrypie.jpg",
+  "damso": "artists/damso.jpg",
+  "enk": "artists/enk.jpg",
+  "indila": "artists/indila.jpg",
+  "jaade": "artists/jaade.jpg",
+  "joerem": "artists/joerem.jpg",
+  "kalash": "artists/kalash.jpg",
+  "khalid": "artists/khalid.jpg",
+  "larvfleuze": "artists/larvfleuze.jpg",
+  "leto": "artists/leto.jpg",
+  "lrb490": "artists/lrb490.jpg",
+  "ndji": "artists/ndji.jpg",
+  "nairod": "artists/nairod.jpg",
+  "nans": "artists/nans.jpg",
+  "ninho": "artists/ninho.jpg",
+  "nonolagrinta": "artists/nonolagrinta.jpg",
+  "plk": "artists/plk.jpg",
+  "r2bz": "artists/r2bz.jpg",
+  "sdm": "artists/sdm.jpg",
+  "tidem": "artists/tidem.jpg",
+  "vacra": "artists/vacra.jpg",
+  "zola": "artists/zola.jpg",
+  "smith": "artists/smith.jpg",
+  "skaya": "artists/skaya.jpg",
+  "lrb": "artists/lrb490.jpg"
+};
 // Interface et collections. Les stores tracks/files de la V0.1 sont conservés.
 let playlists=[],tab='home',detail=null,playlistEditId=null,draftArtwork=null;
 let recentIds=[],resumeSnapshot=null,saveTimer=null;
@@ -16,12 +49,14 @@ function setArt(el, track) {
 
   if (
     key.startsWith('data:image/') ||
-    key === 'favorites-heart.jpg'
+    key === 'favorites-heart.jpg' ||
+    /^artists\/[a-z0-9-]+\.jpg$/.test(key)
   ) {
     const image = node('img');
     image.src = key;
     image.alt = '';
     image.loading = 'lazy';
+    image.onerror = () => { if (el.dataset.artKey === key) el.textContent = '♫'; };
     el.append(image);
   } else {
     el.textContent = '♫';
@@ -195,7 +230,9 @@ render=()=>{
       homeCard(
         g.name,
         g.items.length + ' titres',
-        g.items.find(t => t.artwork),
+        view === 'artists' && artistPhotos[key]
+          ? {artwork: artistPhotos[key]}
+          : g.items.find(t => t.artwork),
         () => openDetail(
           view === 'artists' ? 'artist' : 'album',
           key,
@@ -543,10 +580,16 @@ setTab=value=>{baseSetTab(value);window.scrollTo(0,0);};
 
   let pending = null;
   let playWanted = false;
+  let internalPauseEvents = 0;
 
   function cancelPending() {
     playWanted = false;
-    if (pending) audio.removeEventListener('canplay', pending.onReady);
+    if (pending) {
+      clearTimeout(pending.timer);
+      audio.removeEventListener('canplay', pending.onReady);
+      audio.removeEventListener('loadedmetadata', pending.onMetadata);
+      audio.removeEventListener('timeupdate', pending.onProgress);
+    }
     pending = null;
   }
 
@@ -555,29 +598,69 @@ setTab=value=>{baseSetTab(value);window.scrollTo(0,0);};
     updateMedia();
   }
 
+  function isCurrent(request) {
+    return playWanted && pending === request && request.token === selectionToken;
+  }
+
+  function finishRequest(request) {
+    if (!isCurrent(request)) return;
+    cancelPending();
+    playWanted = !audio.paused;
+    refreshPlayback();
+    saveSession();
+  }
+
+  function failRequest(request, error) {
+    if (!isCurrent(request)) return;
+    cancelPending();
+    refreshPlayback();
+    notify(error?.name === 'NotAllowedError'
+      ? 'iOS a refusé la reprise. Réessaie Lecture ; si nécessaire, ouvre le lecteur.'
+      : 'La lecture reste interrompue. Appuie sur Lecture pour réessayer.', true);
+  }
+
+  function recoverRequest(request) {
+    if (!isCurrent(request)) return;
+    if (request.recovered) { failRequest(request); return; }
+    request.recovered = true;
+    request.attempts++; // Ignore les anciennes promesses annulées par load().
+    request.inFlight = false;
+    request.restorePosition = Math.max(request.startPosition, finite(audio.currentTime));
+    try {
+      // Une seule reconstruction, au même endroit et sur le même fichier local.
+      audio.src = activeURL;
+      audio.load();
+      requestPlay(request);
+    } catch (error) { failRequest(request, error); }
+  }
+
   function requestPlay(request) {
-    if (!playWanted || pending !== request || request.token !== selectionToken) return;
+    if (!isCurrent(request) || request.inFlight) return;
+    request.inFlight = true;
     const attempt = ++request.attempts;
-    const failed = error => {
-      if (pending !== request || request.token !== selectionToken || request.attempts !== attempt) return;
-      // Un changement de source peut interrompre une tentative précédente.
-      if (error.name === 'AbortError' && request.attempts < 2) {
-        if (audio.readyState >= 3) requestPlay(request);
-        return;
+    clearTimeout(request.timer);
+    request.timer = setTimeout(() => {
+      if (!isCurrent(request)) return;
+      if (!audio.paused && audio.currentTime > request.startPosition + 0.05) {
+        finishRequest(request);
+      } else {
+        recoverRequest(request);
       }
-      cancelPending();
-      refreshPlayback();
-      notify(error.name === 'NotAllowedError'
-        ? 'iOS a bloqué le démarrage. Appuie sur Lecture pour reprendre.'
-        : 'Lecture impossible : ' + error.message, true);
+    }, request.recovered ? 5000 : 3000);
+    const failed = error => {
+      if (!isCurrent(request) || request.attempts !== attempt) return;
+      request.inFlight = false;
+      if (error?.name === 'NotAllowedError') failRequest(request, error);
+      else recoverRequest(request);
     };
     try {
+      // Appel direct depuis la commande iOS, sans attendre une lecture de la base.
       Promise.resolve(audio.play()).then(() => {
-        if (pending !== request || request.token !== selectionToken) return;
-        audio.removeEventListener('canplay', request.onReady);
-        pending = null;
+        if (!isCurrent(request) || request.attempts !== attempt) return;
+        request.inFlight = false;
         refreshPlayback();
         saveSession();
+        // Le watchdog attend une progression réelle, pas seulement la promesse.
       }, failed);
     } catch (error) { failed(error); }
   }
@@ -586,14 +669,43 @@ setTab=value=>{baseSetTab(value);window.scrollTo(0,0);};
     if (!currentId || !activeURL) return;
     cancelPending();
     playWanted = true;
-    if (audio.ended) audio.currentTime = 0;
-    const request = {token: selectionToken, attempts: 0, onReady: null};
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
+      // Si iOS annonce encore "en lecture" alors que le son est bloqué,
+      // reproduit la reprise pause/lecture dans le même geste utilisateur.
+      if (!audio.paused) {
+        internalPauseEvents++;
+        audio.pause();
+      }
+      if (audio.ended) audio.currentTime = 0;
+    } catch {}
+    const request = {
+      token: selectionToken, attempts: 0, recovered: false, inFlight: false,
+      startPosition: finite(audio.currentTime), restorePosition: null, timer: null
+    };
+    request.onMetadata = () => {
+      if (!isCurrent(request) || request.restorePosition === null) return;
+      const position = request.restorePosition;
+      request.restorePosition = null;
+      try {
+        audio.currentTime = Number.isFinite(audio.duration)
+          ? Math.min(position, Math.max(0, audio.duration - 0.05)) : position;
+        request.startPosition = finite(audio.currentTime);
+        updatePosition();
+      } catch {}
+    };
     request.onReady = () => {
-      if (pending === request && request.attempts < 2) requestPlay(request);
+      if (isCurrent(request) && !request.inFlight && audio.paused) requestPlay(request);
+    };
+    request.onProgress = () => {
+      if (!audio.paused && audio.currentTime > request.startPosition + 0.05) finishRequest(request);
     };
     pending = request;
+    audio.addEventListener('loadedmetadata', request.onMetadata);
     audio.addEventListener('canplay', request.onReady);
-    requestPlay(request);
+    audio.addEventListener('timeupdate', request.onProgress);
+    if (audio.error) recoverRequest(request);
+    else requestPlay(request);
   }
 
   function pauseCurrent() {
@@ -650,19 +762,26 @@ if(manualIndex >= 0){
   const previousStop = stop;
   stop = () => { cancelPending(); previousStop(); };
   togglePlay = () => {
-    if (playWanted || !audio.paused) pauseCurrent();
+    if (!audio.paused) pauseCurrent();
     else playCurrent();
   };
   $('mini-play').onclick = $('play').onclick = togglePlay;
 
   // Une interruption réelle prime sur toute tentative de démarrage.
   audio.addEventListener('pause', () => {
+    if (internalPauseEvents) {
+      internalPauseEvents--;
+      return;
+    }
     if (audio.paused) {
       ++selectionToken;
       cancelPending();
     }
   });
-  audio.addEventListener('error', cancelPending);
+  audio.addEventListener('error', () => {
+    if (pending) recoverRequest(pending);
+    else cancelPending();
+  });
 
   if (navigator.mediaSession) {
     function configureMediaControls() {
@@ -710,7 +829,7 @@ if(manualIndex >= 0){
     audio.addEventListener('loadedmetadata', configureMediaControls);
     audio.addEventListener('playing', configureMediaControls);
   }
-  $('settings-dialog').append(node('p', 'hint', 'Correctif Bluetooth 0.4.2 actif'));
+  $('settings-dialog').append(node('p', 'hint', 'Lecture et import 7.4 actifs'));
   // Aucune relance automatique au déverrouillage ou au retour dans l’app.
 })();
 /* Diagnostic de l’affichage sur iPhone */
@@ -936,6 +1055,7 @@ if(manualIndex >= 0){
     image.src = 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg';
     image.alt = '';
     image.loading = 'lazy';
+    image.onerror = () => { if (el.dataset.artKey === key) el.textContent = '♫'; };
     image.referrerPolicy = 'no-referrer';
 
     const text = node('div', 'youtube-card-text');
@@ -1111,3 +1231,4 @@ if (isIOS) {
     }
   };
 })();
+

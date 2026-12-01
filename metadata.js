@@ -98,3 +98,75 @@ const MusicMetadata = (() => {
  }
  return {read,imageData,parseID3,parseMP4};
 })();
+
+
+// Inférence locale : les tags explicites restent prioritaires.
+const MusicNames = (() => {
+  const key = value => String(value || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
+  const unknown = value => !key(value) || ['artisteinconnu', 'unknownartist', 'unknown'].includes(key(value));
+  function clean(value) {
+    return String(value || '').replace(/\s*\[[A-Za-z0-9_-]{11}\]\s*$/, '')
+      .replace(/\s*[([]\s*(?:(?:clip|vid[eé]o|audio|music video)\s*(?:offici(?:al|el|elle))?|offici(?:al|el|elle)\s*(?:music video|video|audio|clip)?|lyrics?|paroles|visuali[sz]er|4k|hd)\s*[)\]]/gi, '')
+      .replace(/\s+/g, ' ').trim();
+  }
+  function infer(filename, tags = {}, knownNames = []) {
+    const known = new Map();
+    for (const name of knownNames) if (!unknown(name)) known.set(key(name), name);
+    function artists(value) {
+      const text = value.replace(/^[\s([]+|[\s)\]]+$/g, '').trim();
+      if (known.has(key(text))) return [known.get(key(text))];
+      const parts = text.split(/\s*\b(?:ft|feat|featuring)\b\.?\s*|\s*[,;&]\s*|\s+[x×]\s+/i);
+      if (!parts.length || parts.some(p => !known.has(key(p)))) return null;
+      return [...new Set(parts.map(p => known.get(key(p))))];
+    }
+    function split(value) {
+      let text = clean(value), guests = [];
+      const feature = text.match(/\s*[(\[]?\s*\b(?:ft|feat|featuring)\b\.?\s+(.+?)[)\]]?$/i);
+      if (feature) {
+        const found = artists(feature[1]);
+        if (found) { guests = found; text = text.slice(0, feature.index).trim(); }
+      }
+      // Un séparateur explicite permet aussi « Titre - Artiste ».
+      const separators = [...text.matchAll(/\s+[-–—|:]\s+/g)];
+      for (const separator of separators) {
+        const left = text.slice(0, separator.index).trim();
+        const right = text.slice(separator.index + separator[0].length).trim();
+        const lead = artists(left), tail = artists(right);
+        if (lead && tail) return null;
+        if (lead && right && !tail) return {title:right, names:[...new Set([...lead, ...guests])]};
+        if (tail && left && !lead) return {title:left, names:[...new Set([...tail, ...guests])]};
+      }
+      // Artiste connu en tête, avec ou sans tiret ; correspondance la plus longue.
+      const words = [...text.matchAll(/[\p{L}\p{N}]+(?:['’`ʼ][\p{L}\p{N}]+)*/gu)];
+      for (let i = words.length - 2; i >= 0; i--) {
+        const end = words[i].index + words[i][0].length;
+        const found = artists(text.slice(0, end));
+        const rest = text.slice(end).replace(/^[\s\-–—|:]+/, '').trim();
+        if (found && rest) {
+          if (/^(?:(?:ft|feat|featuring)\b|[,;&×]|x\s)/i.test(rest)) return null;
+          return {title:rest, names:[...new Set([...found, ...guests])]};
+        }
+      }
+      return null;
+    }
+    const fileTitle = clean(String(filename || '').replace(/\.[^.]+$/, ''));
+    const taggedTitle = String(tags.title || '').trim();
+    const taggedArtist = String(tags.artist || '').trim();
+    if (!unknown(taggedArtist)) {
+      const canonical = artists(taggedArtist);
+      const artist = canonical ? canonical.join(' ft. ') : taggedArtist;
+      // Ajouter les artistes balisés au dictionnaire pour retirer un préfixe du fichier.
+      if (!canonical) known.set(key(taggedArtist), taggedArtist);
+      const parsed = split(fileTitle);
+      const sameArtists = parsed && parsed.names.every(name =>
+        (canonical || [taggedArtist]).some(existing => key(existing) === key(name)));
+      return {artist, title:taggedTitle || (sameArtists ? parsed.title : fileTitle)};
+    }
+    const parsed = split(taggedTitle || fileTitle);
+    if (parsed) return {artist:parsed.names.join(' ft. '), title:parsed.title};
+    return {title:taggedTitle || fileTitle, artist:'Artiste inconnu'};
+  }
+  return {infer};
+})();
