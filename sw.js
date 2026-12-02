@@ -2,8 +2,8 @@
 // Cache limité à cette application : ne touche pas aux autres sites du compte GitHub.
 const BASE = new URL('./', self.location.href).href;
 const PREFIX = 'music-local:' + BASE + ':';
-const CACHE = PREFIX + 'v7.4-resume-smart-import1';
-const ASSETS = ['index.html', 'manifest.webmanifest', 'icon.png?v=4', 'apple-touch-icon.png', 'style.css', 'metadata.js', 'player.js', 'app.js', 'pc-sync.js', 'cloud-sync.js', 'favorites-heart.jpg', 'artists/aurora.jpg', 'artists/barth.jpg', 'artists/billieeilish.jpg', 'artists/booba.jpg', 'artists/brulux.jpg', 'artists/cherrypie.jpg', 'artists/damso.jpg', 'artists/enk.jpg', 'artists/indila.jpg', 'artists/jaade.jpg', 'artists/joerem.jpg', 'artists/kalash.jpg', 'artists/khalid.jpg', 'artists/larvfleuze.jpg', 'artists/leto.jpg', 'artists/lrb490.jpg', 'artists/nairod.jpg', 'artists/nans.jpg', 'artists/ndji.jpg', 'artists/ninho.jpg', 'artists/nonolagrinta.jpg', 'artists/plk.jpg', 'artists/r2bz.jpg', 'artists/sdm.jpg', 'artists/skaya.jpg', 'artists/smith.jpg', 'artists/tidem.jpg', 'artists/vacra.jpg', 'artists/zola.jpg'].map(path => new URL(path, BASE).href);
+const CACHE = PREFIX + 'v7.5-recaps1';
+const ASSETS = ['index.html', 'manifest.webmanifest', 'icon.png?v=4', 'apple-touch-icon.png', 'style.css', 'recap.css', 'recap.js', 'metadata.js', 'player.js', 'app.js', 'pc-sync.js', 'cloud-sync.js', 'favorites-heart.jpg', 'artists/aurora.jpg', 'artists/barth.jpg', 'artists/billieeilish.jpg', 'artists/booba.jpg', 'artists/brulux.jpg', 'artists/cherrypie.jpg', 'artists/damso.jpg', 'artists/enk.jpg', 'artists/indila.jpg', 'artists/jaade.jpg', 'artists/joerem.jpg', 'artists/kalash.jpg', 'artists/khalid.jpg', 'artists/larvfleuze.jpg', 'artists/leto.jpg', 'artists/lrb490.jpg', 'artists/nairod.jpg', 'artists/nans.jpg', 'artists/ndji.jpg', 'artists/ninho.jpg', 'artists/nonolagrinta.jpg', 'artists/plk.jpg', 'artists/r2bz.jpg', 'artists/sdm.jpg', 'artists/skaya.jpg', 'artists/smith.jpg', 'artists/tidem.jpg', 'artists/vacra.jpg', 'artists/zola.jpg'].map(path => new URL(path, BASE).href);
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
