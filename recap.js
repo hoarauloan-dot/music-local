@@ -4,9 +4,12 @@
   const DB_NAME = 'loans-music-listening-v1';
   const DEMO_KEY = 'lm-recap-demo-2026-v1';
   const START_KEY = 'lm-recap-start-year';
+  const START_TIME_KEY = 'lm-recap-start-time';
   const REMINDER_KEY = 'lm-recap-renewal-seen';
   const yearStarted = Number(localStorage.getItem(START_KEY)) || new Date().getFullYear();
   if (!localStorage.getItem(START_KEY)) localStorage.setItem(START_KEY, String(yearStarted));
+  const activatedAt = Number(localStorage.getItem(START_TIME_KEY)) || Date.now();
+  if (!localStorage.getItem(START_TIME_KEY)) localStorage.setItem(START_TIME_KEY, String(activatedAt));
   const horizon = yearStarted + 3;
   let historyDB, session = null, lastPosition = null, lastClock = null, lastSave = 0;
   let screen = 'list', selected = null, slide = 0, soundOn = false, touchStart = null;
@@ -126,11 +129,12 @@
     for (let year = new Date().getFullYear(); year >= first; year--) {
       const end = new Date(year+1,0,1).getTime();
       const start = new Date(year,0,1).getTime();
+      if (end <= activatedAt) continue;
       if (end <= now || year === new Date().getFullYear()) result.push({kind:'year',year,start,end,
         available:end<=now, data:summary(records,start,Math.min(end,now))});
       for (let q = 3; q >= 0; q--) {
         const qs = new Date(year,q*3,1).getTime(), qe = new Date(year,q*3+3,1).getTime();
-        if (qs > now) continue;
+        if (qs > now || qe <= activatedAt) continue;
         result.push({kind:'quarter',year,quarter:q+1,start:qs,end:qe,available:qe<=now,
           data:summary(records,qs,Math.min(qe,now))});
       }
